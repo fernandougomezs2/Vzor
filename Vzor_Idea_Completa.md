@@ -1217,13 +1217,16 @@ escalabilidad y memoria
 Vzor seguirá siendo complemento de pandas/Polars. Un `read_csv` propio, un
 `read_excel` propio y una ingestion layer pública no son objetivos centrales.
 
-## Vzor 0.5 — Excel / Power BI exports
+## Vzor 0.5 — Detección conservadora de anomalías y reportes HTML bilingües
 
 ```text
-exportaciones Excel
-artefactos consumibles por Power BI
-plantillas de resultados de validación y drift
+detección conservadora de anomalías
+reportes HTML profesionales, accesibles y bilingües (español/inglés)
 ```
+
+## Vzor 0.6 — Data Contracts explícitos
+
+## Vzor 0.7 — Join Risk Analysis
 
 ---
 

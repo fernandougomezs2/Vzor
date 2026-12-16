@@ -323,4 +323,55 @@ mod tests {
             Err(PersistenceError::Serialization(_))
         ));
     }
+
+    #[test]
+    fn v1_schemas_without_explicit_rules_load_and_new_rules_round_trip() {
+        let legacy_v1 = r#"{
+  "format_version": 1,
+  "schema": {
+    "columns": [
+      {
+        "name": "email",
+        "logical_type": "string",
+        "nullable": false,
+        "constraints": {
+          "numeric_range": null,
+          "allowed_values": null
+        }
+      }
+    ]
+  }
+}"#;
+        let loaded = deserialize_suggested_schema(legacy_v1).expect("legacy v1 loads");
+        assert_eq!(loaded.columns[0].constraints.pattern, None);
+        assert_eq!(loaded.columns[0].constraints.date_format, None);
+        assert_eq!(loaded.columns[0].constraints.format, None);
+        assert_eq!(loaded.columns[0].constraints.min_length, None);
+        assert_eq!(loaded.columns[0].constraints.max_length, None);
+
+        let reserialized = serialize_suggested_schema(&loaded).expect("legacy serializes");
+        assert!(!reserialized.contains("\"pattern\""));
+        assert!(!reserialized.contains("\"date_format\""));
+        assert!(!reserialized.contains("\"format\""));
+        assert!(!reserialized.contains("\"min_length\""));
+        assert!(!reserialized.contains("\"max_length\""));
+
+        let explicit = SuggestedDatasetSchema::new(vec![column(
+            "email",
+            LogicalType::String,
+            false,
+            constraints(None, None)
+                .with_pattern(r"^[^@]+@example\.com$")
+                .with_format("email")
+                .with_length(Some(5), Some(100)),
+        )]);
+        let json = serialize_suggested_schema(&explicit).expect("explicit serializes");
+        assert!(json.contains("\"format_version\": 1"));
+        assert!(json.contains("\"pattern\""));
+        assert!(json.contains("\"format\": \"email\""));
+        assert!(json.contains("\"min_length\": 5"));
+        assert!(json.contains("\"max_length\": 100"));
+        assert!(!json.contains("\"date_format\""));
+        assert_eq!(deserialize_suggested_schema(&json), Ok(explicit));
+    }
 }

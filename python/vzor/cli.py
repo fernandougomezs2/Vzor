@@ -10,6 +10,8 @@ from typing import Any, Callable
 
 import pandas as pd
 
+from ._html_report import DEFAULT_THEME, SUPPORTED_THEMES, write_html_report
+from ._i18n import DEFAULT_LANGUAGE, SUPPORTED_LANGUAGES
 from ._pandas_adapter import _normalize_dataframe
 from .agent_output import build_agent_output
 from ._vzor_core import (
@@ -19,9 +21,12 @@ from ._vzor_core import (
     validate_dataset_file as _validate_dataset_file,
     version,
 )
+from .comparison import ComparisonReport, ComparisonSummary, _build_comparison_result
 from .inspection import inspect as inspect_dataframe
 from .profile import profile
+from .schema_drift import SchemaDriftReport, SchemaDriftSummary, _build_schema_drift_result
 from .suggested_schema import suggest_schema
+from .validation import ValidationReport, ValidationSummary, _build_validation_result
 
 EXIT_OK = 0
 EXIT_CONDITION = 1
@@ -95,10 +100,33 @@ def _command_profile(args: argparse.Namespace) -> int:
     return EXIT_OK
 
 
+def _validate_html_args(args: argparse.Namespace) -> tuple[Path | None, str, str]:
+    html_path: Path | None = getattr(args, "html", None)
+    lang: str | None = getattr(args, "lang", None)
+    theme: str | None = getattr(args, "theme", None)
+    if html_path is None:
+        if lang is not None or theme is not None:
+            raise _CliOperationalError(
+                "--lang and --theme can only be used together with --html <path>"
+            )
+        return None, DEFAULT_LANGUAGE, DEFAULT_THEME
+    _require_output_path(html_path)
+    return html_path, lang or DEFAULT_LANGUAGE, theme or DEFAULT_THEME
+
+
+def _write_cli_html(report: Any, path: Path, lang: str, theme: str) -> None:
+    try:
+        write_html_report(report, path, lang=lang, theme=theme)
+    except (OSError, ValueError) as error:
+        raise _CliOperationalError(f"could not write HTML report: {path}: {error}") from error
+
+
 def _command_inspect(args: argparse.Namespace) -> int:
-    _emit_json(
-        build_agent_output("inspection", inspect_dataframe(_load_dataframe(args.input)))
-    )
+    html_path, lang, theme = _validate_html_args(args)
+    report = inspect_dataframe(_load_dataframe(args.input))
+    if html_path is not None:
+        _write_cli_html(report, html_path, lang, theme)
+    _emit_json(build_agent_output("inspection", report))
     return EXIT_OK
 
 
@@ -121,6 +149,7 @@ def _command_suggest_schema(args: argparse.Namespace) -> int:
 
 
 def _command_validate(args: argparse.Namespace) -> int:
+    html_path, lang, theme = _validate_html_args(args)
     dataframe = _load_dataframe(args.input)
     _require_file(args.schema, "schema")
     try:
@@ -130,28 +159,68 @@ def _command_validate(args: argparse.Namespace) -> int:
         )
     except (OSError, ValueError) as error:
         raise _CliOperationalError(f"could not load schema file: {args.schema}: {error}") from error
+    if html_path is not None:
+        built = _build_validation_result(result)
+        report = ValidationReport(
+            result=built,
+            summary=ValidationSummary(
+                is_valid=built.is_valid,
+                error_count=built.error_count,
+                warning_count=built.warning_count,
+            ),
+        )
+        _write_cli_html(report, html_path, lang, theme)
     _emit_json(build_agent_output("validation", result))
     return EXIT_OK if result["is_valid"] else EXIT_CONDITION
 
 
 def _command_compare(args: argparse.Namespace) -> int:
+    html_path, lang, theme = _validate_html_args(args)
     before = _load_dataframe(args.before)
     after = _load_dataframe(args.after)
     result = _compare_datasets(
         _normalize_dataframe(before),
         _normalize_dataframe(after),
     )
+    if html_path is not None:
+        built = _build_comparison_result(result)
+        report = ComparisonReport(
+            result=built,
+            summary=ComparisonSummary(
+                has_changes=built.has_changes,
+                row_count_changed=built.row_count_changed,
+                before_row_count=built.before_row_count,
+                after_row_count=built.after_row_count,
+                added_columns=built.added_count,
+                removed_columns=built.removed_count,
+                changed_columns=built.changed_count,
+                unchanged_columns=built.unchanged_count,
+            ),
+        )
+        _write_cli_html(report, html_path, lang, theme)
     _emit_json(build_agent_output("comparison", result))
     return EXIT_CONDITION if result["has_changes"] else EXIT_OK
 
 
 def _command_drift(args: argparse.Namespace) -> int:
+    html_path, lang, theme = _validate_html_args(args)
     before = _load_dataframe(args.before)
     after = _load_dataframe(args.after)
     result = _schema_drift_datasets(
         _normalize_dataframe(before),
         _normalize_dataframe(after),
     )
+    if html_path is not None:
+        built = _build_schema_drift_result(result)
+        report = SchemaDriftReport(
+            result=built,
+            summary=SchemaDriftSummary(
+                has_drift=built.has_drift,
+                error_count=built.error_count,
+                warning_count=built.warning_count,
+            ),
+        )
+        _write_cli_html(report, html_path, lang, theme)
     _emit_json(build_agent_output("schema_drift", result))
     return EXIT_CONDITION if result["has_drift"] else EXIT_OK
 
@@ -192,6 +261,7 @@ def _build_parser() -> argparse.ArgumentParser:
         formatter_class=argparse.RawDescriptionHelpFormatter,
     )
     inspect_parser.add_argument("input", type=Path, help="Dataset file (.csv, .xlsx, .xls, or .parquet).")
+    _add_html_options(inspect_parser)
     inspect_parser.set_defaults(handler=_command_inspect)
 
     suggest_parser = subparsers.add_parser(
@@ -221,6 +291,7 @@ def _build_parser() -> argparse.ArgumentParser:
         required=True,
         help="Persisted Vzor suggested-schema JSON file.",
     )
+    _add_html_options(validate_parser)
     validate_parser.set_defaults(handler=_command_validate)
 
     compare_parser = subparsers.add_parser(
@@ -231,6 +302,7 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     compare_parser.add_argument("before", type=Path, help="Before dataset file.")
     compare_parser.add_argument("after", type=Path, help="After dataset file.")
+    _add_html_options(compare_parser)
     compare_parser.set_defaults(handler=_command_compare)
 
     drift_parser = subparsers.add_parser(
@@ -241,9 +313,30 @@ def _build_parser() -> argparse.ArgumentParser:
     )
     drift_parser.add_argument("before", type=Path, help="Before dataset file.")
     drift_parser.add_argument("after", type=Path, help="After dataset file.")
+    _add_html_options(drift_parser)
     drift_parser.set_defaults(handler=_command_drift)
 
     return parser
+
+
+def _add_html_options(parser: argparse.ArgumentParser) -> None:
+    parser.add_argument(
+        "--html",
+        type=Path,
+        help="Write a standalone UTF-8 HTML report to this file; stdout still emits JSON.",
+    )
+    parser.add_argument(
+        "--lang",
+        choices=SUPPORTED_LANGUAGES,
+        default=None,
+        help="HTML report language (default: en). Requires --html.",
+    )
+    parser.add_argument(
+        "--theme",
+        choices=SUPPORTED_THEMES,
+        default=None,
+        help="HTML report visual theme (default: dark). Requires --html.",
+    )
 
 
 def main(argv: list[str] | None = None) -> int:

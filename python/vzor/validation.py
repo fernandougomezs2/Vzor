@@ -117,14 +117,21 @@ class ValidationReport:
             self.summary.warning_count,
         )
 
-    def to_html(self, path: str | Path) -> None:
+    def to_html(
+        self,
+        path: str | Path,
+        lang: str = "en",
+        theme: str = "dark",
+    ) -> None:
         """Write the complete report as standalone UTF-8 HTML.
 
         Parent directories are not created. An existing file is replaced.
+        Supported languages: ``"en"`` (default) and ``"es"``.
+        Supported themes: ``"dark"`` (default) and ``"light"``.
         """
         from ._html_report import write_html_report
 
-        write_html_report(self, path)
+        write_html_report(self, path, lang=lang, theme=theme)
 
     def __repr__(self) -> str:
         return _format_compact_validation_report(self)
@@ -135,9 +142,10 @@ def validate(df: pd.DataFrame, schema: SuggestedDatasetSchema) -> ValidationRepo
     if not isinstance(schema, SuggestedDatasetSchema):
         raise TypeError("Vzor expects a SuggestedDatasetSchema")
 
+    schema_columns = _schema_columns(schema)
     data = _validate_dataset_schema(
         _normalize_dataframe(df),
-        _schema_columns(schema),
+        schema_columns,
     )
     result = _build_validation_result(data)
     return ValidationReport(
@@ -148,6 +156,30 @@ def validate(df: pd.DataFrame, schema: SuggestedDatasetSchema) -> ValidationRepo
             warning_count=result.warning_count,
         ),
     )
+
+
+def _validate_optional_str(value: Any, field_name: str, column_name: str) -> str | None:
+    if value is None:
+        return None
+    if not isinstance(value, str):
+        raise TypeError(
+            f"Constraint '{field_name}' for column '{column_name}' must be a string or None"
+        )
+    return value
+
+
+def _validate_optional_length(value: Any, field_name: str, column_name: str) -> int | None:
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int):
+        raise TypeError(
+            f"Constraint '{field_name}' for column '{column_name}' must be a non-negative integer or None"
+        )
+    if value < 0:
+        raise ValueError(
+            f"Constraint '{field_name}' for column '{column_name}' must be non-negative"
+        )
+    return value
 
 
 def _schema_columns(schema: SuggestedDatasetSchema) -> list[tuple[Any, ...]]:
@@ -165,6 +197,17 @@ def _schema_columns(schema: SuggestedDatasetSchema) -> list[tuple[Any, ...]]:
             None
             if column.constraints.allowed_values is None
             else list(column.constraints.allowed_values),
+            _validate_optional_str(column.constraints.pattern, "pattern", column.name),
+            _validate_optional_str(
+                column.constraints.date_format, "date_format", column.name
+            ),
+            _validate_optional_str(column.constraints.format, "format", column.name),
+            _validate_optional_length(
+                column.constraints.min_length, "min_length", column.name
+            ),
+            _validate_optional_length(
+                column.constraints.max_length, "max_length", column.name
+            ),
         )
         for column in schema.columns
     ]

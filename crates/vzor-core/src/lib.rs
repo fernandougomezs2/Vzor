@@ -2,6 +2,7 @@ mod bindings;
 pub mod comparison;
 pub mod persistence;
 pub mod profiling;
+pub mod quality;
 pub mod schema;
 pub mod schema_drift;
 pub mod validation;

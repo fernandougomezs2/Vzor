@@ -25,8 +25,13 @@ class SuggestedNumericRange:
 class SuggestedConstraints:
     """Rules suggested by Vzor, not confirmed contract rules."""
 
-    numeric_range: SuggestedNumericRange | None
-    allowed_values: tuple[str | bool, ...] | None
+    numeric_range: SuggestedNumericRange | None = None
+    allowed_values: tuple[str | bool, ...] | None = None
+    pattern: str | None = None
+    date_format: str | None = None
+    format: str | None = None
+    min_length: int | None = None
+    max_length: int | None = None
 
     def __repr__(self) -> str:
         return _format_dataclass(self)
@@ -90,6 +95,11 @@ def _build_suggested_column_schema(data: dict[str, Any]) -> SuggestedColumnSchem
     constraints = SuggestedConstraints(
         numeric_range=numeric_range,
         allowed_values=allowed_values,
+        pattern=constraints_data.get("pattern"),
+        date_format=constraints_data.get("date_format"),
+        format=constraints_data.get("format"),
+        min_length=constraints_data.get("min_length"),
+        max_length=constraints_data.get("max_length"),
     )
 
     return SuggestedColumnSchema(
