@@ -91,6 +91,18 @@ def _format_compact_inspection_report(report: Any) -> str:
     lines.extend(
         _inspection_section_lines("suggested_schema", report.suggested_schema, "suggested", 1)
     )
+    if report.warnings:
+        lines.append(f"{_indent(1)}warnings:")
+        lines.extend(
+            _preview_lines(
+                report.warnings,
+                2,
+                lambda warning: (
+                    f"code={warning.code}, severity={warning.severity}, "
+                    f"column={warning.column!r}"
+                ),
+            )
+        )
     return "\n".join(lines)
 
 

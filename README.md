@@ -9,9 +9,11 @@ Vzor complements pandas and Polars. It does not replace them.
 
 > Detect before correcting. Observe before restricting. Validate before trusting.
 
-Vzor 0.4.2 is a maintenance-only release. It preserves the Rust core, Python
-API, CLI, supported backends, and output contracts while adopting the standard
-MIT License and correcting the package metadata published on PyPI.
+Vzor 0.5.0 adds conservative, deterministic data-quality anomaly detection in
+`vzor.inspect()`, explicit opt-in validation rules (patterns, dates, formats,
+and Unicode lengths), and standalone, dark-first, bilingual (English/Spanish)
+HTML5 reports available from both Python and the CLI, while preserving the
+existing public API, MIT License, `output_version = 1`, and `format_version = 1`.
 
 ## Why Vzor
 
@@ -110,15 +112,32 @@ print(validation.human_summary)
 Every public report offers three complementary views:
 
 ```python
-print(report)                         # compact summary with five-item previews
-print(report.human_summary)           # short deterministic summary
-report.to_html("vzor report.html")    # complete standalone report
+print(report)                                        # compact summary with five-item previews
+print(report.human_summary)                          # short deterministic summary
+report.to_html("vzor report.html")                   # dark theme, English (default)
+report.to_html("reporte.html", lang="es")            # dark theme, Spanish
+report.to_html("reporte.html", lang="es", theme="light")  # light theme, Spanish
 ```
 
 `to_html` is available on inspection, validation, comparison, and schema-drift
-reports. It writes deterministic UTF-8 HTML with embedded CSS and no network
-resources. The parent directory must already exist; an existing file is
+reports. It writes deterministic, standalone UTF-8 HTML5 with embedded CSS,
+print-friendly light styling, zero JavaScript, and no network resources (works
+100% offline). The parent directory must already exist; an existing file is
 replaced. HTML always includes the complete report even when `repr` is bounded.
+
+### Confirmed Errors vs. Automatic Warnings
+
+- **Confirmed error:** a verifiable violation of an explicit schema rule in
+  `vzor.validate()` (such as type mismatch, null not allowed, pattern, date
+  format, syntactic format, or length bounds) or a breaking structural change in
+  `vzor.schema_drift()`.
+- **Automatic warning:** a conservative, deterministic quality finding emitted
+  by `vzor.inspect(df)` (such as whitespace padding, null-like text, category
+  variants, possible typos, mixed/impossible date formats, all-null columns, or
+  extreme numeric outliers beyond 3.0 × IQR). A warning highlights something
+  worth human review; it does not assert that the data is wrong.
+- **What Vzor does not conclude:** Vzor does not infer root causes, verify
+  real-world existence of emails or URLs, or modify/clean datasets.
 
 ## Validation
 
@@ -189,11 +208,16 @@ the structured source of truth.
 
 ```text
 vzor inspect data.csv
+vzor inspect data.csv --html reporte.html --lang es
 vzor suggest-schema data.csv --output schema.json
-vzor validate new_data.csv --schema schema.json
-vzor compare before.csv after.csv
-vzor drift before.csv after.csv
+vzor validate new_data.csv --schema schema.json --html validacion.html --lang es --theme light
+vzor compare before.csv after.csv --html comparacion.html --lang es
+vzor drift before.csv after.csv --html drift.html --lang es
 ```
+
+`--html <path>` writes a standalone HTML report while keeping stdout strictly as
+deterministic `output_version = 1` JSON. `--lang {en,es}` (default `en`) and
+`--theme {dark,light}` (default `dark`) require `--html`.
 
 Exit codes are `0` for success or an acceptable factual result, `1` for a
 validation failure/comparison change/schema drift, and `2` for operational or
@@ -251,7 +275,7 @@ The roadmap is directional, not current functionality:
 
 - v0.3 — maturity, reporting, and UX — complete
 - v0.4 — hardening, performance, scalability, and backends — complete
-- v0.5 — Excel / Power BI exports — planned
+- v0.5 — conservative anomaly detection and professional, accessible, bilingual (Spanish/English) HTML reports — complete
 - v0.6 — explicit Data Contracts — planned
 - v0.7 — Join Risk Analysis — planned
 

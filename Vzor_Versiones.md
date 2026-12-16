@@ -13,7 +13,7 @@ v0.1 — Core                                      COMPLETE
 v0.2 — Validación, drift y uso operativo         COMPLETE
 v0.3 — Madurez, reporting y UX avanzada          COMPLETE
 v0.4 — Hardening, performance y backends         COMPLETE
-v0.5 — Excel / Power BI exports                   PLANNED
+v0.5 — Detección conservadora de anomalías y reportes HTML bilingües (ES/EN)  COMPLETE
 v0.6 — Data Contracts explícitos                  PLANNED
 v0.7 — Join Risk Analysis                         PLANNED
 ```
@@ -92,7 +92,7 @@ un resumen; las reglas de negocio se mantienen en Rust.
 ## Contratos de versión independientes
 
 ```text
-Package version:             0.4.2
+Package version:             0.5.0
 Persistence format_version:  1
 Agent output_version:         1
 ```
@@ -311,16 +311,18 @@ Vzor seguirá complementando pandas/Polars. No son objetivos centrales de v0.4:
 - una ingestion layer pública;
 - reemplazar los lectores o DataFrames del ecosistema.
 
-# v0.5 — Excel / Power BI exports
+# v0.5 — Detección conservadora de anomalías y reportes HTML bilingües
 
-Objetivo: exportar resultados de Vzor a flujos de trabajo habituales de
-analistas sin convertir Vzor en una herramienta BI.
+Objetivo: incorporar detección conservadora y determinista de anomalías de
+calidad de datos en el núcleo Rust y ofrecer reportes HTML profesionales,
+accesibles y bilingües (español/inglés), manteniendo el machine payload como
+fuente de verdad y sin añadir limpieza ni transformación automática.
 
 Áreas candidatas:
 
-- exportaciones Excel;
-- artefactos consumibles por Power BI;
-- plantillas de reporte para validación y drift;
+- advertencias deterministas y conservadoras de anomalías de calidad;
+- extensiones controladas de validación para reglas explícitas;
+- reportes HTML profesionales, accesibles y bilingües (español/inglés);
 - preservación del machine payload como fuente de verdad.
 
 # Fuera del roadmap comprometido
@@ -344,7 +346,7 @@ v0.1 = entender
 v0.2 = validar y operar
 v0.3 = madurar y reportar
 v0.4 = robustecer y escalar
-v0.5 = exportar
+v0.5 = detectar anomalías y reportar
 ```
 
 Principio rector:

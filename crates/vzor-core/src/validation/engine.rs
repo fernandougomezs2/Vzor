@@ -8,8 +8,27 @@ use crate::{
 };
 
 use super::{
-    ValidationCode, ValidationIssue, ValidationResult, ValidationSeverity, ValidationValue,
+    rules::{compile_column_rules, compile_schema_rules, CompiledColumnRules},
+    ValidationCode, ValidationConfigError, ValidationIssue, ValidationResult, ValidationSeverity,
+    ValidationValue,
 };
+
+/// Validates explicit rule configurations in a schema without scanning dataset rows.
+pub fn validate_schema_config(
+    schema: &SuggestedDatasetSchema,
+) -> Result<(), ValidationConfigError> {
+    compile_schema_rules(schema).map(|_| ())
+}
+
+/// Validates normalized dataset input against a suggested schema, rejecting
+/// invalid explicit rule configurations before processing dataset rows.
+pub fn validate_dataset_checked(
+    input: &DatasetInput,
+    schema: &SuggestedDatasetSchema,
+) -> Result<ValidationResult, ValidationConfigError> {
+    let compiled_rules = compile_schema_rules(schema)?;
+    Ok(validate_dataset_with_rules(input, schema, &compiled_rules))
+}
 
 /// Validates normalized dataset input against a suggested schema.
 ///
@@ -18,6 +37,26 @@ use super::{
 /// does not recompute profiling information. Suggested schemas do not yet have
 /// approved-contract semantics.
 pub fn validate_dataset(input: &DatasetInput, schema: &SuggestedDatasetSchema) -> ValidationResult {
+    let compiled_rules = schema
+        .columns
+        .iter()
+        .map(|column| {
+            compile_column_rules(column).unwrap_or(CompiledColumnRules {
+                pattern: None,
+                date_format: None,
+                format: None,
+                length: None,
+            })
+        })
+        .collect::<Vec<_>>();
+    validate_dataset_with_rules(input, schema, &compiled_rules)
+}
+
+fn validate_dataset_with_rules(
+    input: &DatasetInput,
+    schema: &SuggestedDatasetSchema,
+    compiled_rules: &[CompiledColumnRules],
+) -> ValidationResult {
     let input_by_name = input
         .columns
         .iter()
@@ -33,7 +72,7 @@ pub fn validate_dataset(input: &DatasetInput, schema: &SuggestedDatasetSchema) -
     // Schema order is the stable ordering policy for expected columns and
     // their rules. Missing columns and type mismatches stop validation of the
     // affected column to avoid meaningless cascades.
-    for schema_column in &schema.columns {
+    for (schema_column, rules) in schema.columns.iter().zip(compiled_rules.iter()) {
         match input_by_name.get(schema_column.name.as_str()) {
             None => issues.push(issue(
                 ValidationCode::MissingColumn,
@@ -41,7 +80,7 @@ pub fn validate_dataset(input: &DatasetInput, schema: &SuggestedDatasetSchema) -
                 None,
                 None,
             )),
-            Some(input_column) => validate_column(input_column, schema_column, &mut issues),
+            Some(input_column) => validate_column(input_column, schema_column, rules, &mut issues),
         }
     }
 
@@ -63,6 +102,7 @@ pub fn validate_dataset(input: &DatasetInput, schema: &SuggestedDatasetSchema) -
 fn validate_column(
     input_column: &ColumnInput,
     schema_column: &SuggestedColumnSchema,
+    rules: &CompiledColumnRules,
     issues: &mut Vec<ValidationIssue>,
 ) {
     if input_column.logical_type != schema_column.logical_type {
@@ -113,6 +153,92 @@ fn validate_column(
             ));
         }
     }
+
+    if let Some(bounds) = rules.length {
+        if matches!(
+            schema_column.logical_type,
+            LogicalType::String | LogicalType::Categorical
+        ) {
+            if let Some(first_invalid) =
+                first_non_matching_string(&input_column.values, |value| bounds.is_valid(value))
+            {
+                issues.push(issue(
+                    ValidationCode::LengthViolation,
+                    &schema_column.name,
+                    Some(ValidationValue::String(bounds.describe())),
+                    Some(ValidationValue::String(first_invalid)),
+                ));
+            }
+        }
+    }
+
+    if let Some((raw_pattern, regex)) = rules.pattern.as_ref() {
+        if matches!(
+            schema_column.logical_type,
+            LogicalType::String | LogicalType::Categorical
+        ) {
+            if let Some(first_invalid) =
+                first_non_matching_string(&input_column.values, |value| regex.is_match(value))
+            {
+                issues.push(issue(
+                    ValidationCode::PatternMismatch,
+                    &schema_column.name,
+                    Some(ValidationValue::String(raw_pattern.clone())),
+                    Some(ValidationValue::String(first_invalid)),
+                ));
+            }
+        }
+    }
+
+    if let Some(date_format) = rules.date_format {
+        if matches!(
+            schema_column.logical_type,
+            LogicalType::String | LogicalType::Categorical | LogicalType::Datetime
+        ) {
+            if let Some(first_invalid) =
+                first_non_matching_string(&input_column.values, |value| date_format.is_valid(value))
+            {
+                issues.push(issue(
+                    ValidationCode::InvalidDateFormat,
+                    &schema_column.name,
+                    Some(ValidationValue::String(date_format.as_str().to_string())),
+                    Some(ValidationValue::String(first_invalid)),
+                ));
+            }
+        }
+    }
+
+    if let Some(named_format) = rules.format {
+        if matches!(
+            schema_column.logical_type,
+            LogicalType::String | LogicalType::Categorical | LogicalType::Datetime
+        ) {
+            if let Some(first_invalid) = first_non_matching_string(&input_column.values, |value| {
+                named_format.is_valid(value)
+            }) {
+                issues.push(issue(
+                    ValidationCode::InvalidFormat,
+                    &schema_column.name,
+                    Some(ValidationValue::String(named_format.as_str().to_string())),
+                    Some(ValidationValue::String(first_invalid)),
+                ));
+            }
+        }
+    }
+}
+
+fn first_non_matching_string(
+    values: &[ProfileValue],
+    predicate: impl Fn(&str) -> bool,
+) -> Option<String> {
+    for value in values {
+        if let ProfileValue::String(text) = value {
+            if !predicate(text) {
+                return Some(text.clone());
+            }
+        }
+    }
+    None
 }
 
 fn issue(
@@ -953,5 +1079,148 @@ mod tests {
         assert_eq!(input.columns[0].logical_type, original_input_type);
         assert_eq!(input.columns[0].values, original_input_values);
         assert_eq!(schema, original_schema);
+    }
+
+    #[test]
+    fn explicit_pattern_date_format_and_length_rules_validate_deterministically() {
+        let input = DatasetInput::new(vec![input_column(
+            "code",
+            LogicalType::String,
+            vec![
+                ProfileValue::Null,
+                ProfileValue::String("México".to_string()),
+                ProfileValue::String("bad".to_string()),
+            ],
+        )]);
+        let schema = schema(vec![SuggestedColumnSchema::new(
+            "code".to_string(),
+            LogicalType::String,
+            false,
+            SuggestedConstraints::new(None, None)
+                .with_length(Some(4), Some(10))
+                .with_pattern(r"^[A-Z][a-z]+$")
+                .with_date_format("%Y-%m-%d")
+                .with_format("email"),
+        )]);
+
+        let result = validate_dataset_checked(&input, &schema).expect("valid config");
+        let codes: Vec<ValidationCode> = result.issues.iter().map(|i| i.code).collect();
+
+        assert_eq!(
+            codes,
+            vec![
+                ValidationCode::NullNotAllowed,
+                ValidationCode::LengthViolation,
+                ValidationCode::PatternMismatch,
+                ValidationCode::InvalidDateFormat,
+                ValidationCode::InvalidFormat,
+            ]
+        );
+        assert_eq!(
+            result.issues[1].expected,
+            Some(ValidationValue::String(
+                "min_length=4, max_length=10".to_string()
+            ))
+        );
+        assert_eq!(
+            result.issues[1].observed,
+            Some(ValidationValue::String("bad".to_string()))
+        );
+        assert_eq!(
+            result.issues[2].observed,
+            Some(ValidationValue::String("México".to_string()))
+        );
+    }
+
+    #[test]
+    fn invalid_explicit_rule_configurations_fail_before_scanning_data() {
+        let empty_input = DatasetInput::new(Vec::new());
+
+        let bad_regex = schema(vec![SuggestedColumnSchema::new(
+            "a".to_string(),
+            LogicalType::String,
+            true,
+            SuggestedConstraints::new(None, None).with_pattern("[unclosed"),
+        )]);
+        assert!(matches!(
+            validate_dataset_checked(&empty_input, &bad_regex),
+            Err(ValidationConfigError::InvalidPattern { .. })
+        ));
+
+        let bad_date = schema(vec![SuggestedColumnSchema::new(
+            "b".to_string(),
+            LogicalType::String,
+            true,
+            SuggestedConstraints::new(None, None).with_date_format("%Y.%m.%d"),
+        )]);
+        assert!(matches!(
+            validate_dataset_checked(&empty_input, &bad_date),
+            Err(ValidationConfigError::UnsupportedDateFormat { .. })
+        ));
+
+        let bad_format = schema(vec![SuggestedColumnSchema::new(
+            "c".to_string(),
+            LogicalType::String,
+            true,
+            SuggestedConstraints::new(None, None).with_format("credit_card"),
+        )]);
+        assert!(matches!(
+            validate_dataset_checked(&empty_input, &bad_format),
+            Err(ValidationConfigError::UnsupportedFormat { .. })
+        ));
+
+        let bad_length = schema(vec![SuggestedColumnSchema::new(
+            "d".to_string(),
+            LogicalType::String,
+            true,
+            SuggestedConstraints::new(None, None).with_length(Some(10), Some(3)),
+        )]);
+        assert!(matches!(
+            validate_dataset_checked(&empty_input, &bad_length),
+            Err(ValidationConfigError::InvalidLengthBounds { .. })
+        ));
+    }
+
+    #[test]
+    fn explicit_string_rules_ignore_incompatible_logical_types_and_nulls() {
+        let input = DatasetInput::new(vec![
+            input_column(
+                "count",
+                LogicalType::Integer,
+                vec![ProfileValue::Integer(1), ProfileValue::Null],
+            ),
+            input_column(
+                "text",
+                LogicalType::String,
+                vec![
+                    ProfileValue::Null,
+                    ProfileValue::String("México".to_string()),
+                ],
+            ),
+        ]);
+        let schema = schema(vec![
+            SuggestedColumnSchema::new(
+                "count".to_string(),
+                LogicalType::Integer,
+                true,
+                SuggestedConstraints::new(None, None)
+                    .with_pattern(r"^\d+$")
+                    .with_date_format("%Y-%m-%d")
+                    .with_format("email")
+                    .with_length(Some(2), Some(5)),
+            ),
+            SuggestedColumnSchema::new(
+                "text".to_string(),
+                LogicalType::String,
+                true,
+                SuggestedConstraints::new(None, None)
+                    .with_pattern(r"^México$")
+                    .with_length(Some(6), Some(6)),
+            ),
+        ]);
+
+        let result = validate_dataset_checked(&input, &schema).expect("valid config");
+        assert!(result.is_valid());
+        assert!(result.issues.is_empty());
     }
 }

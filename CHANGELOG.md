@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.5.0
+
+### Added
+
+- Explicit opt-in validation rules in the Rust validation engine (`pattern`,
+  `date_format`, `format`, `min_length`, `max_length`) emitting
+  `pattern_mismatch`, `invalid_date_format`, `invalid_format`, and
+  `length_violation` with stable external codes under `output_version = 1` and
+  backward-compatible persistence under `format_version = 1`.
+- Conservative, deterministic automatic data-quality warnings in
+  `vzor.inspect(df)` (`all_null_column`, `whitespace_padding`,
+  `null_like_string`, `category_variant`, `possible_typo`,
+  `mixed_date_formats`, `numeric_outlier`) exposed via `InspectionReport.warnings`,
+  `warning_count`, `has_warnings`, and `VZOR_QUALITY_*` CLI codes.
+- Standalone, offline, accessible HTML5 reports with a dark default theme
+  (`theme="dark"`), optional light theme (`theme="light"`), print-friendly light
+  CSS, and bilingual English/Spanish localization (`lang="en"` / `lang="es"`).
+- CLI `--html <path>`, `--lang {en,es}`, and `--theme {dark,light}` options on
+  `inspect`, `validate`, `compare`, and `drift` while preserving stdout JSON
+  (`output_version = 1`) and exit codes `0`, `1`, and `2`.
+
 ## 0.4.2
 
 ### Changed

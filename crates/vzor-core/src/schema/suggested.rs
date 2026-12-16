@@ -22,10 +22,24 @@ impl SuggestedNumericRange {
 }
 
 /// Constraints proposed by Vzor for a column, not an approved data contract.
+///
+/// Explicit opt-in validation rules (`pattern`, `date_format`, `format`,
+/// `min_length`, `max_length`) are never inferred automatically by
+/// `suggest_schema`; they are active only when explicitly configured.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize)]
 pub struct SuggestedConstraints {
     pub numeric_range: Option<SuggestedNumericRange>,
     pub allowed_values: Option<Vec<SuggestedValue>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pattern: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub date_format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub format: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub min_length: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_length: Option<usize>,
 }
 
 impl SuggestedConstraints {
@@ -36,7 +50,33 @@ impl SuggestedConstraints {
         Self {
             numeric_range,
             allowed_values,
+            pattern: None,
+            date_format: None,
+            format: None,
+            min_length: None,
+            max_length: None,
         }
+    }
+
+    pub fn with_pattern(mut self, pattern: impl Into<String>) -> Self {
+        self.pattern = Some(pattern.into());
+        self
+    }
+
+    pub fn with_date_format(mut self, date_format: impl Into<String>) -> Self {
+        self.date_format = Some(date_format.into());
+        self
+    }
+
+    pub fn with_format(mut self, format: impl Into<String>) -> Self {
+        self.format = Some(format.into());
+        self
+    }
+
+    pub fn with_length(mut self, min_length: Option<usize>, max_length: Option<usize>) -> Self {
+        self.min_length = min_length;
+        self.max_length = max_length;
+        self
     }
 }
 

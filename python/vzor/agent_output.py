@@ -31,6 +31,10 @@ VALIDATION_STABLE_CODES = {
     "null_not_allowed": "VZOR_VALIDATION_NULL_NOT_ALLOWED",
     "value_not_allowed": "VZOR_VALIDATION_VALUE_NOT_ALLOWED",
     "range_violation": "VZOR_VALIDATION_RANGE_VIOLATION",
+    "pattern_mismatch": "VZOR_VALIDATION_PATTERN_MISMATCH",
+    "invalid_date_format": "VZOR_VALIDATION_INVALID_DATE_FORMAT",
+    "invalid_format": "VZOR_VALIDATION_INVALID_FORMAT",
+    "length_violation": "VZOR_VALIDATION_LENGTH_VIOLATION",
 }
 
 COMPARISON_STABLE_CODES = {
@@ -46,6 +50,16 @@ SCHEMA_DRIFT_STABLE_CODES = {
     "column_removed": "VZOR_DRIFT_COLUMN_REMOVED",
     "logical_type_changed": "VZOR_DRIFT_LOGICAL_TYPE_CHANGED",
     "nullability_changed": "VZOR_DRIFT_NULLABILITY_CHANGED",
+}
+
+QUALITY_STABLE_CODES = {
+    "all_null_column": "VZOR_QUALITY_ALL_NULL_COLUMN",
+    "whitespace_padding": "VZOR_QUALITY_WHITESPACE_PADDING",
+    "null_like_string": "VZOR_QUALITY_NULL_LIKE_STRING",
+    "category_variant": "VZOR_QUALITY_CATEGORY_VARIANT",
+    "possible_typo": "VZOR_QUALITY_POSSIBLE_TYPO",
+    "mixed_date_formats": "VZOR_QUALITY_MIXED_DATE_FORMATS",
+    "numeric_outlier": "VZOR_QUALITY_NUMERIC_OUTLIER",
 }
 
 
@@ -78,7 +92,16 @@ def _as_payload(value: Any) -> dict[str, Any]:
 
 
 def _normalize_payload(kind: str, payload: dict[str, Any]) -> dict[str, Any]:
-    if kind == "validation":
+    if kind == "inspection" and "warnings" in payload:
+        warnings = payload["warnings"]
+        if warnings:
+            payload["warnings"] = [
+                _issue_with_stable_code(warning, QUALITY_STABLE_CODES, "quality")
+                for warning in warnings
+            ]
+        else:
+            del payload["warnings"]
+    elif kind == "validation":
         payload["issues"] = [
             _issue_with_stable_code(issue, VALIDATION_STABLE_CODES, "validation")
             for issue in payload["issues"]

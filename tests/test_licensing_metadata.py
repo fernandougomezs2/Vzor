@@ -46,6 +46,10 @@ def test_project_license_metadata_uses_pep_639_mit_metadata() -> None:
     assert (ROOT / "LICENSE").read_text(encoding="utf-8") == MIT_LICENSE
     notices = (ROOT / "THIRD_PARTY_NOTICES.md").read_text(encoding="utf-8")
     assert "memoffset 0.9.1" in notices
+    assert "regex\n1.13.1" in notices or "regex 1.13.1" in notices
+    assert "regex-automata 0.4.18" in notices
+    assert "regex-syntax 0.8.11" in notices
+    assert "strsim 0.11.1" in notices
     assert "Unicode License V3" in notices
     apache_license = (
         ROOT / "THIRD_PARTY_LICENSES" / "Apache-2.0-with-LLVM-exception.txt"

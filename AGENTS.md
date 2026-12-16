@@ -62,9 +62,11 @@ properties are derived; do not mutate them or duplicate their state.
 Their high-level plain-text `repr` is compact: it shows the full summary and
 at most five structural preview items per collection, then `... N more items`.
 It never truncates stored data; individual model `repr` values remain detailed.
-Each report also exposes `to_html(path)`, which writes the complete deterministic
-report as standalone UTF-8 HTML with embedded CSS. It does not create parent
-directories and replaces an existing target file.
+Each report also exposes `to_html(path, lang="en", theme="dark")`, which writes
+the complete deterministic report as standalone UTF-8 HTML5 with embedded CSS,
+zero JavaScript, and no external resources. Supported languages are `"en"`
+(default) and `"es"`; supported themes are `"dark"` (default) and `"light"`.
+It does not create parent directories and replaces an existing target file.
 
 ```python
 report = vzor.validate(df, schema)
@@ -89,6 +91,9 @@ drift.warnings
 inspection = vzor.inspect(df)
 inspection.row_count
 inspection.column_count
+inspection.warnings
+inspection.warning_count
+inspection.has_warnings
 inspection.human_summary
 ```
 
@@ -168,9 +173,21 @@ A suggested schema is conservative and is not an approved data contract:
 ## Validation Semantics
 
 Rust validation variants are `MissingColumn`, `UnexpectedColumn`,
-`TypeMismatch`, `NullNotAllowed`, `ValueNotAllowed`, and `RangeViolation`.
-Public Python and CLI code strings are snake_case equivalents, for example
-`missing_column` and `range_violation`.
+`TypeMismatch`, `NullNotAllowed`, `ValueNotAllowed`, `RangeViolation`,
+`PatternMismatch`, `InvalidDateFormat`, `InvalidFormat`, and
+`LengthViolation`. Public Python and CLI code strings are snake_case
+equivalents, for example `missing_column`, `range_violation`,
+`pattern_mismatch`, `invalid_date_format`, `invalid_format`, and
+`length_violation`.
+
+Explicit opt-in rules (`pattern`, `date_format`, `format`, `min_length`,
+`max_length`) are never inferred automatically by `suggest_schema(df)`; they
+are active only when explicitly configured in a schema. Invalid rule
+configurations (invalid regex syntax, unsupported `date_format` or `format`,
+or `min_length > max_length`) are rejected before scanning dataset rows.
+`LengthViolation` counts Unicode scalar values (`str::chars().count()`), not
+UTF-8 bytes. `InvalidFormat` performs syntactic validation only and does not
+verify real-world existence or reachability.
 
 Current engine-produced validation issues are errors. The result model also
 supports warnings for forward-compatible structured handling.
@@ -241,8 +258,12 @@ Stable external codes are:
   `unexpected_column -> VZOR_VALIDATION_UNEXPECTED_COLUMN`,
   `type_mismatch -> VZOR_VALIDATION_TYPE_MISMATCH`,
   `null_not_allowed -> VZOR_VALIDATION_NULL_NOT_ALLOWED`,
-  `value_not_allowed -> VZOR_VALIDATION_VALUE_NOT_ALLOWED`, and
-  `range_violation -> VZOR_VALIDATION_RANGE_VIOLATION`.
+  `value_not_allowed -> VZOR_VALIDATION_VALUE_NOT_ALLOWED`,
+  `range_violation -> VZOR_VALIDATION_RANGE_VIOLATION`,
+  `pattern_mismatch -> VZOR_VALIDATION_PATTERN_MISMATCH`,
+  `invalid_date_format -> VZOR_VALIDATION_INVALID_DATE_FORMAT`,
+  `invalid_format -> VZOR_VALIDATION_INVALID_FORMAT`, and
+  `length_violation -> VZOR_VALIDATION_LENGTH_VIOLATION`.
 - Comparison: `logical_type_changed -> VZOR_COMPARISON_LOGICAL_TYPE_CHANGED`,
   `nullability_changed -> VZOR_COMPARISON_NULLABILITY_CHANGED`,
   `unique_count_changed -> VZOR_COMPARISON_UNIQUE_COUNT_CHANGED`,
@@ -252,18 +273,29 @@ Stable external codes are:
   `column_removed -> VZOR_DRIFT_COLUMN_REMOVED`,
   `logical_type_changed -> VZOR_DRIFT_LOGICAL_TYPE_CHANGED`, and
   `nullability_changed -> VZOR_DRIFT_NULLABILITY_CHANGED`.
+- Quality (automatic inspection warnings, severity `warning` only):
+  `all_null_column -> VZOR_QUALITY_ALL_NULL_COLUMN`,
+  `whitespace_padding -> VZOR_QUALITY_WHITESPACE_PADDING`,
+  `null_like_string -> VZOR_QUALITY_NULL_LIKE_STRING`,
+  `category_variant -> VZOR_QUALITY_CATEGORY_VARIANT`,
+  `possible_typo -> VZOR_QUALITY_POSSIBLE_TYPO`,
+  `mixed_date_formats -> VZOR_QUALITY_MIXED_DATE_FORMATS`, and
+  `numeric_outlier -> VZOR_QUALITY_NUMERIC_OUTLIER`.
 
 ## CLI
 
 ```text
 vzor version
 vzor profile <input>
-vzor inspect <input>
+vzor inspect <input> [--html report.html] [--lang {en,es}] [--theme {dark,light}]
 vzor suggest-schema <input> [--output schema.json]
-vzor validate <input> --schema schema.json
-vzor compare <before> <after>
-vzor drift <before> <after>
+vzor validate <input> --schema schema.json [--html report.html] [--lang {en,es}] [--theme {dark,light}]
+vzor compare <before> <after> [--html report.html] [--lang {en,es}] [--theme {dark,light}]
+vzor drift <before> <after> [--html report.html] [--lang {en,es}] [--theme {dark,light}]
 ```
+
+`--lang` and `--theme` require `--html` (otherwise exit code `2` on stderr).
+Writing `--html` never alters stdout JSON (`output_version = 1`) or exit codes.
 
 The CLI loads CSV through pandas and recognizes XLSX, XLS, and Parquet when the
 corresponding optional pandas reader engine is installed. Vzor does not declare
@@ -364,7 +396,7 @@ unless explicitly requested:
 
 - v0.3: maturity, reporting, and UX
 - v0.4: hardening, performance, scalability, and backends
-- v0.5: Excel / Power BI exports
+- v0.5: conservative anomaly detection and professional, accessible, bilingual (Spanish/English) HTML reports
 - v0.6: explicit Data Contracts
 - v0.7: Join Risk Analysis
 

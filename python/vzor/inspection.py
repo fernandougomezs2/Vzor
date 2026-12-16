@@ -23,6 +23,21 @@ from .suggested_schema import (
 
 
 @dataclass(frozen=True)
+class QualityWarning:
+    """One conservative, deterministic data-quality warning emitted by inspection."""
+
+    code: str
+    severity: str
+    column: str
+    affected_count: int | None
+    examples: tuple[str, ...]
+    detail: str
+
+    def __repr__(self) -> str:
+        return _format_dataclass(self)
+
+
+@dataclass(frozen=True)
 class InspectionSummary:
     """Compact summary derived from the inspection result."""
 
@@ -42,12 +57,23 @@ class InspectionSummary:
 
 @dataclass(frozen=True)
 class InspectionReport:
-    """High-level result combining profile, observed schema and suggested schema."""
+    """High-level result combining profile, observed schema, suggested schema, and quality warnings."""
 
     profile: DatasetProfile
     observed_schema: ObservedDatasetSchema
     suggested_schema: SuggestedDatasetSchema
     summary: InspectionSummary
+    warnings: tuple[QualityWarning, ...] = ()
+
+    @property
+    def warning_count(self) -> int:
+        """Return the number of conservative data-quality warnings."""
+        return len(self.warnings)
+
+    @property
+    def has_warnings(self) -> bool:
+        """Return whether inspection emitted any data-quality warnings."""
+        return bool(self.warnings)
 
     @property
     def row_count(self) -> int:
@@ -103,31 +129,53 @@ class InspectionReport:
             self.summary.nullable_columns,
         )
 
-    def to_html(self, path: str | Path) -> None:
+    def to_html(
+        self,
+        path: str | Path,
+        lang: str = "en",
+        theme: str = "dark",
+    ) -> None:
         """Write the complete report as standalone UTF-8 HTML.
 
         Parent directories are not created. An existing file is replaced.
+        Supported languages: ``"en"`` (default) and ``"es"``.
+        Supported themes: ``"dark"`` (default) and ``"light"``.
         """
         from ._html_report import write_html_report
 
-        write_html_report(self, path)
+        write_html_report(self, path, lang=lang, theme=theme)
 
     def __repr__(self) -> str:
         return _format_compact_inspection_report(self)
 
 
 def inspect(df: pd.DataFrame) -> InspectionReport:
-    """Inspect a DataFrame using Vzor's profiling and schema layers."""
+    """Inspect a DataFrame using Vzor's profiling, schema, and quality layers."""
     data = _inspect_dataset(_normalize_dataframe(df))
     profile = _build_dataset_profile(data["profile"])
     observed = _build_observed_dataset_schema(data["observed_schema"])
     suggested = _build_suggested_dataset_schema(data["suggested_schema"])
+    warnings = tuple(
+        _build_quality_warning(warning) for warning in data.get("warnings", ())
+    )
 
     return InspectionReport(
         profile=profile,
         observed_schema=observed,
         suggested_schema=suggested,
         summary=_build_summary(profile, observed),
+        warnings=warnings,
+    )
+
+
+def _build_quality_warning(data: dict[str, Any]) -> QualityWarning:
+    return QualityWarning(
+        code=data["code"],
+        severity=data["severity"],
+        column=data["column"],
+        affected_count=data["affected_count"],
+        examples=tuple(data["examples"]),
+        detail=data["detail"],
     )
 
 

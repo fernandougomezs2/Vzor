@@ -13,6 +13,7 @@ use crate::profiling::{
     profile_structure, ColumnInput, ColumnProfile, DatasetInput, DatasetProfile, LogicalType,
     NumericStats, ProfileValue, ProfilingError,
 };
+use crate::quality::{detect_quality_warnings, QualitySeverity, QualityWarning};
 use crate::schema::{
     observed_schema_from_profile_and_input, suggested_schema_from_observed, ObservedColumnSchema,
     ObservedDatasetSchema, ObservedRange, ObservedValue, SchemaObservationError,
@@ -24,8 +25,8 @@ use crate::schema_drift::{
     SchemaDriftSeverity,
 };
 use crate::validation::{
-    validate_dataset, ValidationCode, ValidationIssue, ValidationResult, ValidationSeverity,
-    ValidationValue,
+    validate_dataset_checked, validate_schema_config, ValidationCode, ValidationConfigError,
+    ValidationIssue, ValidationResult, ValidationSeverity, ValidationValue,
 };
 
 type NormalizedColumn = (String, String, Py<PyAny>, bool);
@@ -36,6 +37,11 @@ type SuggestedSchemaColumn = (
     bool,
     Option<(Option<f64>, Option<f64>)>,
     Option<Vec<Py<PyAny>>>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<usize>,
+    Option<usize>,
 );
 
 pub(crate) fn register(module: &Bound<'_, PyModule>) -> PyResult<()> {
@@ -86,6 +92,7 @@ fn inspect_dataset(py: Python<'_>, columns: Vec<PythonColumn>) -> PyResult<Py<Py
     let observed = observed_schema_from_profile_and_input(&profile, &input)
         .map_err(schema_observation_error)?;
     let suggested = suggested_schema_from_observed(&observed);
+    let warnings = detect_quality_warnings(&profile, &input);
     let result = PyDict::new(py);
 
     result.set_item("profile", dataset_profile_to_python(py, profile)?)?;
@@ -97,6 +104,7 @@ fn inspect_dataset(py: Python<'_>, columns: Vec<PythonColumn>) -> PyResult<Py<Py
         "suggested_schema",
         suggested_dataset_schema_to_python(py, suggested)?,
     )?;
+    result.set_item("warnings", quality_warnings_to_python(py, warnings)?)?;
 
     Ok(result.into_any().unbind())
 }
@@ -120,9 +128,10 @@ fn validate_dataset_file(
     columns: Vec<PythonColumn>,
     schema_path: String,
 ) -> PyResult<Py<PyAny>> {
-    let input = dataset_input_from_python(py, columns)?;
     let schema = load_suggested_schema(schema_path).map_err(persistence_error)?;
-    let result = validate_dataset(&input, &schema);
+    validate_schema_config(&schema).map_err(validation_config_error)?;
+    let input = dataset_input_from_python(py, columns)?;
+    let result = validate_dataset_checked(&input, &schema).map_err(validation_config_error)?;
 
     validation_result_to_python(py, result)
 }
@@ -133,9 +142,10 @@ fn validate_dataset_schema(
     columns: Vec<PythonColumn>,
     schema_columns: Vec<SuggestedSchemaColumn>,
 ) -> PyResult<Py<PyAny>> {
-    let input = dataset_input_from_python(py, columns)?;
     let schema = suggested_schema_from_python(py, schema_columns)?;
-    let result = validate_dataset(&input, &schema);
+    validate_schema_config(&schema).map_err(validation_config_error)?;
+    let input = dataset_input_from_python(py, columns)?;
+    let result = validate_dataset_checked(&input, &schema).map_err(validation_config_error)?;
 
     validation_result_to_python(py, result)
 }
@@ -181,7 +191,18 @@ fn suggested_schema_from_python(
     let columns = columns
         .into_iter()
         .map(
-            |(name, logical_type, nullable, numeric_range, allowed_values)| {
+            |(
+                name,
+                logical_type,
+                nullable,
+                numeric_range,
+                allowed_values,
+                pattern,
+                date_format,
+                format,
+                min_length,
+                max_length,
+            )| {
                 let logical_type = parse_logical_type(&logical_type)?;
                 let numeric_range =
                     numeric_range.map(|(min, max)| SuggestedNumericRange::new(min, max));
@@ -194,11 +215,18 @@ fn suggested_schema_from_python(
                     })
                     .transpose()?;
 
+                let mut constraints = SuggestedConstraints::new(numeric_range, allowed_values);
+                constraints.pattern = pattern;
+                constraints.date_format = date_format;
+                constraints.format = format;
+                constraints.min_length = min_length;
+                constraints.max_length = max_length;
+
                 Ok(SuggestedColumnSchema::new(
                     name,
                     logical_type,
                     nullable,
-                    SuggestedConstraints::new(numeric_range, allowed_values),
+                    constraints,
                 ))
             },
         )
@@ -484,6 +512,26 @@ fn suggested_constraints_to_python(
         }
         None => result.set_item("allowed_values", py.None())?,
     }
+    match constraints.pattern {
+        Some(pattern) => result.set_item("pattern", pattern)?,
+        None => result.set_item("pattern", py.None())?,
+    }
+    match constraints.date_format {
+        Some(date_format) => result.set_item("date_format", date_format)?,
+        None => result.set_item("date_format", py.None())?,
+    }
+    match constraints.format {
+        Some(format) => result.set_item("format", format)?,
+        None => result.set_item("format", py.None())?,
+    }
+    match constraints.min_length {
+        Some(min_length) => result.set_item("min_length", min_length)?,
+        None => result.set_item("min_length", py.None())?,
+    }
+    match constraints.max_length {
+        Some(max_length) => result.set_item("max_length", max_length)?,
+        None => result.set_item("max_length", py.None())?,
+    }
 
     Ok(result.into_any().unbind())
 }
@@ -504,6 +552,43 @@ fn suggested_numeric_range_to_python(
     }
 
     Ok(result.into_any().unbind())
+}
+
+fn quality_warnings_to_python(
+    py: Python<'_>,
+    warnings: Vec<QualityWarning>,
+) -> PyResult<Py<PyAny>> {
+    let output = PyList::empty(py);
+    for warning in warnings {
+        output.append(quality_warning_to_python(py, warning)?)?;
+    }
+    Ok(output.into_any().unbind())
+}
+
+fn quality_warning_to_python(py: Python<'_>, warning: QualityWarning) -> PyResult<Py<PyAny>> {
+    let output = PyDict::new(py);
+    let examples = PyList::empty(py);
+    for example in warning.examples {
+        examples.append(example)?;
+    }
+
+    output.set_item("code", warning.code.as_str())?;
+    output.set_item("severity", quality_severity_name(warning.severity))?;
+    output.set_item("column", warning.column)?;
+    match warning.affected_count {
+        Some(count) => output.set_item("affected_count", count)?,
+        None => output.set_item("affected_count", py.None())?,
+    }
+    output.set_item("examples", examples)?;
+    output.set_item("detail", warning.detail)?;
+
+    Ok(output.into_any().unbind())
+}
+
+fn quality_severity_name(severity: QualitySeverity) -> &'static str {
+    match severity {
+        QualitySeverity::Warning => "warning",
+    }
 }
 
 fn validation_result_to_python(py: Python<'_>, result: ValidationResult) -> PyResult<Py<PyAny>> {
@@ -627,6 +712,10 @@ fn validation_code_name(code: ValidationCode) -> &'static str {
         ValidationCode::NullNotAllowed => "null_not_allowed",
         ValidationCode::ValueNotAllowed => "value_not_allowed",
         ValidationCode::RangeViolation => "range_violation",
+        ValidationCode::PatternMismatch => "pattern_mismatch",
+        ValidationCode::InvalidDateFormat => "invalid_date_format",
+        ValidationCode::InvalidFormat => "invalid_format",
+        ValidationCode::LengthViolation => "length_violation",
     }
 }
 
@@ -734,6 +823,10 @@ fn schema_observation_error(error: SchemaObservationError) -> PyErr {
             "Column '{column}' produced {actual} observed values; expected {expected}"
         )),
     }
+}
+
+fn validation_config_error(error: ValidationConfigError) -> PyErr {
+    PyValueError::new_err(error.to_string())
 }
 
 fn persistence_error(error: PersistenceError) -> PyErr {

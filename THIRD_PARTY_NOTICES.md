@@ -1,21 +1,23 @@
 # Third-party notices
 
 This file accompanies Vzor binary wheels. It records the Rust crates resolved
-by `Cargo.lock` for Vzor 0.4.2 and the license terms selected for their
+by `Cargo.lock` for Vzor 0.5.0 and the license terms selected for their
 redistribution. It does not change the license of Vzor or of any dependency.
 
 The following crates are available under Apache-2.0 or an Apache-2.0 option and
 are redistributed under Apache-2.0: `cfg-if 1.0.4`, `heck 0.5.0`, `indoc
 2.0.7`, `itoa 1.0.18`, `libc 0.2.189`, `once_cell 1.21.4`, `proc-macro2
 1.0.107`, `pyo3 0.23.5`, `pyo3-build-config 0.23.5`, `pyo3-ffi 0.23.5`,
-`pyo3-macros 0.23.5`, `pyo3-macros-backend 0.23.5`, `quote 1.0.47`, `serde
-1.0.229`, `serde_core 1.0.229`, `serde_derive 1.0.229`, `serde_json 1.0.151`,
-`syn 2.0.119`, `syn 3.0.5`, and `unindent 0.2.4`.
+`pyo3-macros 0.23.5`, `pyo3-macros-backend 0.23.5`, `quote 1.0.47`, `regex
+1.13.1`, `regex-automata 0.4.18`, `regex-syntax 0.8.11`, `serde 1.0.229`,
+`serde_core 1.0.229`, `serde_derive 1.0.229`, `serde_json 1.0.151`, `syn
+2.0.119`, `syn 3.0.5`, and `unindent 0.2.4`.
 
 `unicode-ident 1.0.24` is used under Apache-2.0 and Unicode-3.0.
 `target-lexicon 0.12.16` is used under Apache-2.0 with the LLVM exception.
-The MIT notices below apply to `memoffset 0.9.1`, `memchr 2.8.3`, and `zmij
-1.0.23`. The locked runtime crates contain no `NOTICE` files.
+The MIT notices below apply to `memoffset 0.9.1`, `memchr 2.8.3`, `strsim
+0.11.1`, and `zmij 1.0.23`. The locked runtime crates contain no `NOTICE`
+files.
 
 ## Apache-2.0 attribution summary
 
@@ -228,6 +230,32 @@ AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
 LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN
 THE SOFTWARE.
+
+### strsim 0.11.1
+
+The MIT License (MIT)
+
+Copyright (c) 2015 Danny Guo
+Copyright (c) 2016 Titus Wormer <tituswormer@gmail.com>
+Copyright (c) 2018 Akash Kurdekar
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
 
 ### zmij 1.0.23
 

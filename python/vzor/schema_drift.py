@@ -114,14 +114,21 @@ class SchemaDriftReport:
             self.summary.warning_count,
         )
 
-    def to_html(self, path: str | Path) -> None:
+    def to_html(
+        self,
+        path: str | Path,
+        lang: str = "en",
+        theme: str = "dark",
+    ) -> None:
         """Write the complete report as standalone UTF-8 HTML.
 
         Parent directories are not created. An existing file is replaced.
+        Supported languages: ``"en"`` (default) and ``"es"``.
+        Supported themes: ``"dark"`` (default) and ``"light"``.
         """
         from ._html_report import write_html_report
 
-        write_html_report(self, path)
+        write_html_report(self, path, lang=lang, theme=theme)
 
     def __repr__(self) -> str:
         return _format_compact_schema_drift_report(self)

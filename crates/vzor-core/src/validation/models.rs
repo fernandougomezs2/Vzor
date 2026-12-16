@@ -1,3 +1,5 @@
+use std::fmt;
+
 use crate::profiling::LogicalType;
 
 /// Importance assigned to a validation issue.
@@ -16,7 +18,70 @@ pub enum ValidationCode {
     NullNotAllowed,
     ValueNotAllowed,
     RangeViolation,
+    PatternMismatch,
+    InvalidDateFormat,
+    InvalidFormat,
+    LengthViolation,
 }
+
+/// Configuration errors raised before dataset validation begins.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum ValidationConfigError {
+    InvalidPattern {
+        column: String,
+        pattern: String,
+        message: String,
+    },
+    UnsupportedDateFormat {
+        column: String,
+        date_format: String,
+    },
+    UnsupportedFormat {
+        column: String,
+        format: String,
+    },
+    InvalidLengthBounds {
+        column: String,
+        min_length: usize,
+        max_length: usize,
+    },
+}
+
+impl fmt::Display for ValidationConfigError {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::InvalidPattern {
+                column,
+                pattern,
+                message,
+            } => write!(
+                formatter,
+                "invalid regex pattern `{pattern}` for column `{column}`: {message}"
+            ),
+            Self::UnsupportedDateFormat {
+                column,
+                date_format,
+            } => write!(
+                formatter,
+                "unsupported date_format `{date_format}` for column `{column}`; supported formats: %Y-%m-%d, %d/%m/%Y, %m/%d/%Y, %Y/%m/%d, %d-%m-%Y, %Y%m%d, %Y-%m-%dT%H:%M:%S, %Y-%m-%d %H:%M:%S"
+            ),
+            Self::UnsupportedFormat { column, format } => write!(
+                formatter,
+                "unsupported format `{format}` for column `{column}`; supported formats: email, uuid, iso_date, iso_datetime, url, ipv4, ipv6"
+            ),
+            Self::InvalidLengthBounds {
+                column,
+                min_length,
+                max_length,
+            } => write!(
+                formatter,
+                "invalid length bounds for column `{column}`: min_length ({min_length}) cannot exceed max_length ({max_length})"
+            ),
+        }
+    }
+}
+
+impl std::error::Error for ValidationConfigError {}
 
 /// Structured value recorded as the expected or observed side of an issue.
 #[derive(Debug, Clone, PartialEq, Eq)]
