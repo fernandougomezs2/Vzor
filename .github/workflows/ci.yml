@@ -11,6 +11,7 @@ jobs:
   core:
     name: core (${{ matrix.os }}, Python ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
@@ -40,6 +41,7 @@ jobs:
   pandas-compatibility:
     name: pandas ${{ matrix.pandas }} (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -62,6 +64,7 @@ jobs:
   polars-compatibility:
     name: Polars ${{ matrix.polars }} (Python ${{ matrix.python }})
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -88,6 +91,7 @@ jobs:
   fresh-install-no-polars:
     name: fresh wheel install without Polars
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -107,6 +111,7 @@ jobs:
   fresh-install-polars:
     name: fresh wheel install with Polars
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5

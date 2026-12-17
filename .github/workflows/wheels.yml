@@ -11,6 +11,7 @@ jobs:
   build:
     name: wheel (${{ matrix.os }}, CPython ${{ matrix.python }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
     strategy:
       fail-fast: false
       matrix:
